@@ -9,6 +9,7 @@ import jakarta.annotation.PreDestroy;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.iot.IotClient;
@@ -25,6 +26,10 @@ import software.amazon.awssdk.services.iot.model.DetachThingPrincipalRequest;
 import software.amazon.awssdk.services.iot.model.UpdateCertificateRequest;
 
 @Component
+@ConditionalOnProperty(
+        name = "cazka.registry.aws-iot-control-plane-enabled",
+        havingValue = "true",
+        matchIfMissing = true)
 public class AwsSdkIotControlPlaneAdapter implements AwsIotControlPlanePort {
 
     private static final Logger log = LoggerFactory.getLogger(AwsSdkIotControlPlaneAdapter.class);
