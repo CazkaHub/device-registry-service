@@ -423,6 +423,122 @@ class RegistryIntegrationTest {
                 .andExpect(jsonPath("$.rejectionCode").value("REJECTED_DEVICE_REVOKED"));
     }
 
+    @Test
+    void revokeDevicePreservesOutOfServiceAndExposesLatestDeviceStatus() throws Exception {
+        String stationId = createStation("Station OOS Revoke", "Jl. Sudirman No. 10");
+
+        // Locker 1: set OUT_OF_SERVICE first, then revoke its device
+        MvcResult oosProv =
+                mockMvc.perform(
+                                post("/api/v1/stations/" + stationId + "/lockers")
+                                        .header("Authorization", "Bearer " + ownerToken)
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(
+                                                """
+                                                {"label":"L-OOS"}
+                                                """))
+                        .andExpect(status().isCreated())
+                        .andReturn();
+        JsonNode oosData =
+                objectMapper.readTree(oosProv.getResponse().getContentAsString()).path("data");
+        String oosLockerId = oosData.path("locker").path("lockerId").asString();
+        String oosDeviceId = oosData.path("device").path("deviceId").asString();
+
+        mockMvc.perform(
+                        patch("/internal/v1/lockers/" + oosLockerId + "/service-status")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                        {
+                                          "status": "OUT_OF_SERVICE",
+                                          "reason": "Relay macet",
+                                          "actorUserId": "%s"
+                                        }
+                                        """
+                                                .formatted(operatorId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("OUT_OF_SERVICE"));
+
+        mockMvc.perform(
+                        post("/api/v1/devices/" + oosDeviceId + "/revoke")
+                                .header("Authorization", "Bearer " + ownerToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                        {"reason":"REPLACED_BROKEN"}
+                                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("REVOKED"));
+
+        // Locker 2: ACTIVE locker whose device is revoked should transition to OUT_OF_SERVICE
+        MvcResult activeProv =
+                mockMvc.perform(
+                                post("/api/v1/stations/" + stationId + "/lockers")
+                                        .header("Authorization", "Bearer " + ownerToken)
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(
+                                                """
+                                                {"label":"L-ACT"}
+                                                """))
+                        .andExpect(status().isCreated())
+                        .andReturn();
+        JsonNode activeData =
+                objectMapper.readTree(activeProv.getResponse().getContentAsString()).path("data");
+        String activeLockerId = activeData.path("locker").path("lockerId").asString();
+        String activeDeviceId = activeData.path("device").path("deviceId").asString();
+
+        mockMvc.perform(
+                        post("/api/v1/devices/" + activeDeviceId + "/revoke")
+                                .header("Authorization", "Bearer " + ownerToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                        {"reason":"LOST_OR_STOLEN"}
+                                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("REVOKED"));
+
+        MvcResult listResult =
+                mockMvc.perform(
+                                get("/api/v1/stations/" + stationId + "/lockers")
+                                        .header("Authorization", "Bearer " + ownerToken))
+                        .andExpect(status().isOk())
+                        .andReturn();
+
+        JsonNode lockers =
+                objectMapper.readTree(listResult.getResponse().getContentAsString()).path("data");
+        assertThat(lockers).hasSize(2);
+
+        JsonNode oosLockerNode = null;
+        JsonNode activeLockerNode = null;
+        for (JsonNode node : lockers) {
+            if (oosLockerId.equals(node.path("lockerId").asString())) {
+                oosLockerNode = node;
+            } else if (activeLockerId.equals(node.path("lockerId").asString())) {
+                activeLockerNode = node;
+            }
+        }
+
+        assertThat(oosLockerNode).isNotNull();
+        assertThat(oosLockerNode.path("status").asString()).isEqualTo("OUT_OF_SERVICE");
+        assertThat(oosLockerNode.path("outOfServiceReason").asString()).isEqualTo("Relay macet");
+        assertThat(oosLockerNode.path("activeDevice").isNull()).isTrue();
+        assertThat(oosLockerNode.path("latestDevice").path("deviceId").asString())
+                .isEqualTo(oosDeviceId);
+        assertThat(oosLockerNode.path("latestDevice").path("status").asString())
+                .isEqualTo("REVOKED");
+
+        assertThat(activeLockerNode).isNotNull();
+        assertThat(activeLockerNode.path("status").asString()).isEqualTo("OUT_OF_SERVICE");
+        assertThat(activeLockerNode.path("outOfServiceReason").asString())
+                .isEqualTo("Device revoked: LOST_OR_STOLEN");
+        assertThat(activeLockerNode.path("activeDevice").isNull()).isTrue();
+        assertThat(activeLockerNode.path("latestDevice").path("deviceId").asString())
+                .isEqualTo(activeDeviceId);
+        assertThat(activeLockerNode.path("latestDevice").path("status").asString())
+                .isEqualTo("REVOKED");
+    }
+
     private String createStation(String name, String address) throws Exception {
         MvcResult result =
                 mockMvc.perform(

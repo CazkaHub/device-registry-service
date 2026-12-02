@@ -78,6 +78,11 @@ public class LockerAndDeviceService {
         return deviceRepository.findByLockerIdAndStatus(lockerId, DeviceStatus.ACTIVE);
     }
 
+    @Transactional(readOnly = true)
+    public Optional<DeviceJpaEntity> findLatestDevice(UUID lockerId) {
+        return deviceRepository.findFirstByLockerIdOrderByActivatedAtDesc(lockerId);
+    }
+
     public DeviceProvisionResult provisionLockerAndDevice(
             UUID stationId, String rawLabel, UUID actorUserId) {
         String label = rawLabel.trim();
@@ -261,6 +266,17 @@ public class LockerAndDeviceService {
         device.setRevokedAt(now);
         device.setRevokedReason(reason);
         DeviceJpaEntity saved = deviceRepository.saveAndFlush(device);
+
+        lockerRepository
+                .findByIdForUpdate(device.getLockerId())
+                .ifPresent(locker -> {
+                    if (locker.getStatus() != LockerAdminStatus.OUT_OF_SERVICE) {
+                        locker.setStatus(LockerAdminStatus.OUT_OF_SERVICE);
+                        locker.setOutOfServiceReason("Device revoked: " + reason.name());
+                        locker.setUpdatedAt(now);
+                        lockerRepository.saveAndFlush(locker);
+                    }
+                });
 
         Map<String, Object> oldVal = Map.of("status", DeviceStatus.ACTIVE.name());
         Map<String, Object> newVal =

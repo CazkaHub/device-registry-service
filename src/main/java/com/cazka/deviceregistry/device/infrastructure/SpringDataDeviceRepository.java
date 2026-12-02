@@ -13,6 +13,8 @@ public interface SpringDataDeviceRepository extends JpaRepository<DeviceJpaEntit
 
     Optional<DeviceJpaEntity> findByLockerIdAndStatus(UUID lockerId, DeviceStatus status);
 
+    Optional<DeviceJpaEntity> findFirstByLockerIdOrderByActivatedAtDesc(UUID lockerId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT d FROM DeviceJpaEntity d WHERE d.id = :id")
     Optional<DeviceJpaEntity> findByIdForUpdate(@Param("id") UUID id);

@@ -16,9 +16,7 @@ import org.springframework.stereotype.Component;
  * credentials. Production always uses {@link AwsSdkIotControlPlaneAdapter}.
  */
 @Component
-@ConditionalOnProperty(
-        name = "cazka.registry.aws-iot-control-plane-enabled",
-        havingValue = "false")
+@ConditionalOnProperty(name = "cazka.registry.aws-iot-control-plane-enabled", havingValue = "false")
 public class LocalStubIotControlPlaneAdapter implements AwsIotControlPlanePort {
 
     private static final Logger log =
@@ -38,10 +36,7 @@ public class LocalStubIotControlPlaneAdapter implements AwsIotControlPlanePort {
         String thingName = registryProperties.getRegistry().getThingNamePrefix() + deviceId;
         String certId = UUID.randomUUID().toString().replace("-", "");
         String certArn =
-                "arn:aws:iot:"
-                        + awsIotProperties.getRegion()
-                        + ":000000000000:cert/"
-                        + certId;
+                "arn:aws:iot:" + awsIotProperties.getRegion() + ":000000000000:cert/" + certId;
         String policyName = awsIotProperties.getDefaultPolicyName();
 
         log.warn("Local IoT stub provisioning device thingName={}", thingName);

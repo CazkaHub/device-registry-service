@@ -64,7 +64,15 @@ public class LockerDeviceController {
                                             .findActiveDevice(locker.getId())
                                             .map(ActiveDeviceSummaryResponse::fromEntity)
                                             .orElse(null);
-                            return LockerListItemResponse.fromEntity(locker, activeDevice);
+                            ActiveDeviceSummaryResponse latestDevice =
+                                    activeDevice != null
+                                            ? activeDevice
+                                            : lockerAndDeviceService
+                                                    .findLatestDevice(locker.getId())
+                                                    .map(ActiveDeviceSummaryResponse::fromEntity)
+                                                    .orElse(null);
+                            return LockerListItemResponse.fromEntity(
+                                    locker, activeDevice, latestDevice);
                         })
                         .toList();
         return ResponseEntity.ok(
