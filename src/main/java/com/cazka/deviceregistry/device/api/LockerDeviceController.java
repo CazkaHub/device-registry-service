@@ -167,8 +167,13 @@ public class LockerDeviceController {
 
     private OneTimeCredentialsBundleResponse buildCredentialsBundle(
             ProvisionedIotDevice provisioned) {
+        String iotEndpoint =
+                provisioned.getIotEndpoint() != null && !provisioned.getIotEndpoint().isBlank()
+                        ? provisioned.getIotEndpoint()
+                        : awsIotProperties.getBrokerEndpoint();
         return new OneTimeCredentialsBundleResponse(
-                awsIotProperties.getBrokerEndpoint(),
+                provisioned.getAwsThingName(),
+                iotEndpoint,
                 awsIotProperties.getMqttPort(),
                 awsIotProperties.getRootCaPem(),
                 provisioned.getDeviceCertificatePem(),

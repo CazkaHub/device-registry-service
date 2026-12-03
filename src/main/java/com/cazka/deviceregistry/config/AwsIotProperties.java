@@ -8,7 +8,7 @@ public class AwsIotProperties {
     private String region = "ap-southeast-1";
     private String brokerEndpoint = "localhost.iot.ap-southeast-1.amazonaws.com";
     private int mqttPort = 8883;
-    private String defaultPolicyName = "ChargeLockerDeviceStrictPolicy";
+    private String defaultPolicyName = "ChargeLocker-Device-Policy";
     private String rootCaPem = "";
 
     public String getRegion() {

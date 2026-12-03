@@ -76,7 +76,7 @@ class RegistryIntegrationTest {
                             "cazka-esp32-" + deviceId,
                             "cert-id-" + deviceId,
                             "arn:aws:iot:ap-southeast-1:123456789012:cert/" + deviceId,
-                            "ChargeLockerDeviceStrictPolicy",
+                            "ChargeLocker-Device-Policy",
                             "-----BEGIN CERTIFICATE-----\nMOCK_CERT\n-----END CERTIFICATE-----",
                             "-----BEGIN RSA PRIVATE KEY-----\nMOCK_KEY\n-----END RSA PRIVATE KEY-----");
                 });
@@ -163,6 +163,14 @@ class RegistryIntegrationTest {
                         .andExpect(jsonPath("$.code").value("LOCKER_PROVISIONED"))
                         .andExpect(jsonPath("$.data.locker.label").value("L-01"))
                         .andExpect(jsonPath("$.data.device.status").value("ACTIVE"))
+                        .andExpect(
+                                jsonPath("$.data.oneTimeCredentialsBundle.deviceId")
+                                        .value(org.hamcrest.Matchers.startsWith("cazka-esp32-")))
+                        .andExpect(
+                                jsonPath("$.data.oneTimeCredentialsBundle.iotEndpoint")
+                                        .value("test-ats.iot.ap-southeast-1.amazonaws.com"))
+                        .andExpect(jsonPath("$.data.oneTimeCredentialsBundle.certPem").isNotEmpty())
+                        .andExpect(jsonPath("$.data.oneTimeCredentialsBundle.privKey").isNotEmpty())
                         .andExpect(
                                 jsonPath("$.data.oneTimeCredentialsBundle.mqttBrokerEndpoint")
                                         .value("test-ats.iot.ap-southeast-1.amazonaws.com"))

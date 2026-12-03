@@ -85,7 +85,7 @@ class RegistryPostgresTestcontainersTest {
                         "thing-" + d1,
                         "cert-" + d1,
                         "arn-" + d1,
-                        "ChargeLockerDeviceStrictPolicy",
+                        "ChargeLocker-Device-Policy",
                         now,
                         null,
                         null));
@@ -100,7 +100,7 @@ class RegistryPostgresTestcontainersTest {
                                         "thing-" + d2,
                                         "cert-" + d2,
                                         "arn-" + d2,
-                                        "ChargeLockerDeviceStrictPolicy",
+                                        "ChargeLocker-Device-Policy",
                                         now,
                                         null,
                                         null)))

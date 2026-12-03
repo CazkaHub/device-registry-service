@@ -2,6 +2,10 @@ package com.cazka.deviceregistry.device.api.dto;
 
 public class OneTimeCredentialsBundleResponse {
 
+    private String deviceId;
+    private String iotEndpoint;
+    private String certPem;
+    private String privKey;
     private String mqttBrokerEndpoint;
     private int mqttPort;
     private String rootCaPem;
@@ -16,11 +20,57 @@ public class OneTimeCredentialsBundleResponse {
             String rootCaPem,
             String deviceCertificatePem,
             String privateKeyPem) {
+        this(null, mqttBrokerEndpoint, mqttPort, rootCaPem, deviceCertificatePem, privateKeyPem);
+    }
+
+    public OneTimeCredentialsBundleResponse(
+            String deviceId,
+            String mqttBrokerEndpoint,
+            int mqttPort,
+            String rootCaPem,
+            String deviceCertificatePem,
+            String privateKeyPem) {
+        this.deviceId = deviceId;
+        this.iotEndpoint = mqttBrokerEndpoint;
+        this.certPem = deviceCertificatePem;
+        this.privKey = privateKeyPem;
         this.mqttBrokerEndpoint = mqttBrokerEndpoint;
         this.mqttPort = mqttPort;
         this.rootCaPem = rootCaPem;
         this.deviceCertificatePem = deviceCertificatePem;
         this.privateKeyPem = privateKeyPem;
+    }
+
+    public String getDeviceId() {
+        return deviceId;
+    }
+
+    public void setDeviceId(String deviceId) {
+        this.deviceId = deviceId;
+    }
+
+    public String getIotEndpoint() {
+        return iotEndpoint;
+    }
+
+    public void setIotEndpoint(String iotEndpoint) {
+        this.iotEndpoint = iotEndpoint;
+    }
+
+    public String getCertPem() {
+        return certPem;
+    }
+
+    public void setCertPem(String certPem) {
+        this.certPem = certPem;
+    }
+
+    public String getPrivKey() {
+        return privKey;
+    }
+
+    public void setPrivKey(String privKey) {
+        this.privKey = privKey;
     }
 
     public String getMqttBrokerEndpoint() {
@@ -66,7 +116,13 @@ public class OneTimeCredentialsBundleResponse {
     @Override
     public String toString() {
         return "OneTimeCredentialsBundleResponse{"
-                + "mqttBrokerEndpoint='"
+                + "deviceId='"
+                + deviceId
+                + '\''
+                + ", iotEndpoint='"
+                + iotEndpoint
+                + '\''
+                + ", mqttBrokerEndpoint='"
                 + mqttBrokerEndpoint
                 + '\''
                 + ", mqttPort="
@@ -74,6 +130,8 @@ public class OneTimeCredentialsBundleResponse {
                 + ", rootCaPem='[REDACTED]'"
                 + ", deviceCertificatePem='[REDACTED]'"
                 + ", privateKeyPem='[REDACTED]'"
+                + ", certPem='[REDACTED]'"
+                + ", privKey='[REDACTED]'"
                 + '}';
     }
 }

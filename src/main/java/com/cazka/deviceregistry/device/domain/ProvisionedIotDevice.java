@@ -8,6 +8,7 @@ public class ProvisionedIotDevice {
     private final String awsIotPolicyName;
     private final String deviceCertificatePem;
     private final String privateKeyPem;
+    private final String iotEndpoint;
 
     public ProvisionedIotDevice(
             String awsThingName,
@@ -16,12 +17,31 @@ public class ProvisionedIotDevice {
             String awsIotPolicyName,
             String deviceCertificatePem,
             String privateKeyPem) {
+        this(
+                awsThingName,
+                awsCertificateId,
+                awsCertificateArn,
+                awsIotPolicyName,
+                deviceCertificatePem,
+                privateKeyPem,
+                null);
+    }
+
+    public ProvisionedIotDevice(
+            String awsThingName,
+            String awsCertificateId,
+            String awsCertificateArn,
+            String awsIotPolicyName,
+            String deviceCertificatePem,
+            String privateKeyPem,
+            String iotEndpoint) {
         this.awsThingName = awsThingName;
         this.awsCertificateId = awsCertificateId;
         this.awsCertificateArn = awsCertificateArn;
         this.awsIotPolicyName = awsIotPolicyName;
         this.deviceCertificatePem = deviceCertificatePem;
         this.privateKeyPem = privateKeyPem;
+        this.iotEndpoint = iotEndpoint;
     }
 
     public String getAwsThingName() {
@@ -46,6 +66,10 @@ public class ProvisionedIotDevice {
 
     public String getPrivateKeyPem() {
         return privateKeyPem;
+    }
+
+    public String getIotEndpoint() {
+        return iotEndpoint;
     }
 
     @Override

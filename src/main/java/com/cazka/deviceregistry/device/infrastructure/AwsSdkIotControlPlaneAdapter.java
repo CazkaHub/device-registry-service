@@ -9,6 +9,7 @@ import jakarta.annotation.PreDestroy;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.regions.Region;
@@ -21,6 +22,7 @@ import software.amazon.awssdk.services.iot.model.CreateKeysAndCertificateRespons
 import software.amazon.awssdk.services.iot.model.CreateThingRequest;
 import software.amazon.awssdk.services.iot.model.DeleteCertificateRequest;
 import software.amazon.awssdk.services.iot.model.DeleteThingRequest;
+import software.amazon.awssdk.services.iot.model.DescribeEndpointRequest;
 import software.amazon.awssdk.services.iot.model.DetachPolicyRequest;
 import software.amazon.awssdk.services.iot.model.DetachThingPrincipalRequest;
 import software.amazon.awssdk.services.iot.model.UpdateCertificateRequest;
@@ -38,10 +40,19 @@ public class AwsSdkIotControlPlaneAdapter implements AwsIotControlPlanePort {
     private final RegistryProperties registryProperties;
     private volatile IotClient iotClient;
 
+    @Autowired
     public AwsSdkIotControlPlaneAdapter(
             AwsIotProperties awsIotProperties, RegistryProperties registryProperties) {
+        this(awsIotProperties, registryProperties, null);
+    }
+
+    AwsSdkIotControlPlaneAdapter(
+            AwsIotProperties awsIotProperties,
+            RegistryProperties registryProperties,
+            IotClient iotClient) {
         this.awsIotProperties = awsIotProperties;
         this.registryProperties = registryProperties;
+        this.iotClient = iotClient;
     }
 
     @Override
@@ -57,15 +68,20 @@ public class AwsSdkIotControlPlaneAdapter implements AwsIotControlPlanePort {
 
         try {
             IotClient client = getOrCreateClient();
+            // 1. Daftarkan identitas Thing di AWS IoT Core
             client.createThing(CreateThingRequest.builder().thingName(thingName).build());
             thingCreated = true;
 
+            // 2. Generate pasangan X.509 Certificate & Private Key aktif
             CreateKeysAndCertificateResponse certResponse =
                     client.createKeysAndCertificate(
                             CreateKeysAndCertificateRequest.builder().setAsActive(true).build());
             certificateId = certResponse.certificateId();
             certificateArn = certResponse.certificateArn();
+            String certPem = certResponse.certificatePem();
+            String privKey = certResponse.keyPair().privateKey();
 
+            // 3. Ikat Policy dinamis & Thing ke sertifikat baru
             client.attachPolicy(
                     AttachPolicyRequest.builder()
                             .policyName(policyName)
@@ -80,13 +96,16 @@ public class AwsSdkIotControlPlaneAdapter implements AwsIotControlPlanePort {
                             .build());
             principalAttached = true;
 
+            String iotEndpoint = resolveIotEndpoint(client);
+
             return new ProvisionedIotDevice(
                     thingName,
                     certificateId,
                     certificateArn,
                     policyName,
-                    certResponse.certificatePem(),
-                    certResponse.keyPair().privateKey());
+                    certPem,
+                    privKey,
+                    iotEndpoint);
         } catch (Exception ex) {
             log.error("AWS IoT Core provisioning failed for thing {}", thingName);
             cleanupPartialProvision(
@@ -220,6 +239,16 @@ public class AwsSdkIotControlPlaneAdapter implements AwsIotControlPlanePort {
         } catch (Exception ex) {
             log.warn("Best-effort AWS IoT cleanup step {} failed for thing {}", step, thingName);
         }
+    }
+
+    private String resolveIotEndpoint(IotClient client) {
+        String configured = awsIotProperties.getBrokerEndpoint();
+        if (configured != null && !configured.isBlank() && !configured.startsWith("localhost.")) {
+            return configured;
+        }
+        return client.describeEndpoint(
+                        DescribeEndpointRequest.builder().endpointType("iot:Data-ATS").build())
+                .endpointAddress();
     }
 
     private IotClient getOrCreateClient() {
