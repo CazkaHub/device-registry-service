@@ -1,7 +1,13 @@
 package com.cazka.deviceregistry.station.api.dto;
 
 import jakarta.validation.constraints.Size;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
 public class UpdateStationRequest {
 
     @Size(max = 100, message = "Nama station maksimal 100 karakter")
@@ -9,30 +15,4 @@ public class UpdateStationRequest {
 
     private String address;
     private String status;
-
-    public UpdateStationRequest() {}
-
-    public String getName() {
-        return name;
-    }
-
-    public void setName(String name) {
-        this.name = name;
-    }
-
-    public String getAddress() {
-        return address;
-    }
-
-    public void setAddress(String address) {
-        this.address = address;
-    }
-
-    public String getStatus() {
-        return status;
-    }
-
-    public void setStatus(String status) {
-        this.status = status;
-    }
 }

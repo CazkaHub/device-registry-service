@@ -13,6 +13,7 @@ import com.cazka.deviceregistry.device.domain.ProvisionedIotDevice;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 import software.amazon.awssdk.services.iot.IotClient;
 import software.amazon.awssdk.services.iot.model.AttachPolicyRequest;
 import software.amazon.awssdk.services.iot.model.AttachThingPrincipalRequest;
@@ -49,7 +50,7 @@ class AwsSdkIotControlPlaneAdapterTest {
                                 .build());
 
         AwsSdkIotControlPlaneAdapter adapter =
-                new AwsSdkIotControlPlaneAdapter(awsIotProperties, registryProperties, iotClient);
+                createAdapter(awsIotProperties, registryProperties, iotClient);
 
         ProvisionedIotDevice result = adapter.provisionDevice(deviceUuid);
 
@@ -108,7 +109,7 @@ class AwsSdkIotControlPlaneAdapterTest {
                                 .build());
 
         AwsSdkIotControlPlaneAdapter adapter =
-                new AwsSdkIotControlPlaneAdapter(awsIotProperties, registryProperties, iotClient);
+                createAdapter(awsIotProperties, registryProperties, iotClient);
 
         ProvisionedIotDevice result = adapter.provisionDevice(UUID.randomUUID());
 
@@ -118,5 +119,16 @@ class AwsSdkIotControlPlaneAdapterTest {
         assertThat(endpointCaptor.getValue().endpointType()).isEqualTo("iot:Data-ATS");
         assertThat(result.getIotEndpoint())
                 .isEqualTo("resolved-ats.iot.ap-southeast-1.amazonaws.com");
+    }
+
+    private AwsSdkIotControlPlaneAdapter createAdapter(
+            AwsIotProperties awsIotProperties,
+            RegistryProperties registryProperties,
+            IotClient iotClient) {
+        AwsSdkIotControlPlaneAdapter adapter = new AwsSdkIotControlPlaneAdapter();
+        ReflectionTestUtils.setField(adapter, "awsIotProperties", awsIotProperties);
+        ReflectionTestUtils.setField(adapter, "registryProperties", registryProperties);
+        ReflectionTestUtils.setField(adapter, "iotClient", iotClient);
+        return adapter;
     }
 }

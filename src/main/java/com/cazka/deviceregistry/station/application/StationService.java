@@ -15,37 +15,23 @@ import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Service
 public class StationService {
 
-    private static final Logger log = LoggerFactory.getLogger(StationService.class);
-
-    private final SpringDataStationRepository stationRepository;
-    private final SpringDataLockerRepository lockerRepository;
-    private final RegistryAuditService auditService;
-    private final RegistryProperties registryProperties;
-    private final Clock clock;
-
-    public StationService(
-            SpringDataStationRepository stationRepository,
-            SpringDataLockerRepository lockerRepository,
-            RegistryAuditService auditService,
-            RegistryProperties registryProperties,
-            Clock clock) {
-        this.stationRepository = stationRepository;
-        this.lockerRepository = lockerRepository;
-        this.auditService = auditService;
-        this.registryProperties = registryProperties;
-        this.clock = clock;
-    }
+    @Autowired private SpringDataStationRepository stationRepository;
+    @Autowired private SpringDataLockerRepository lockerRepository;
+    @Autowired private RegistryAuditService auditService;
+    @Autowired private RegistryProperties registryProperties;
+    @Autowired private Clock clock;
 
     @Transactional(readOnly = true)
     public Page<StationJpaEntity> listStations(Integer page, Integer limit, String statusParam) {
@@ -62,14 +48,11 @@ public class StationService {
 
         PageRequest pageable = PageRequest.of(resolvedPage - 1, resolvedLimit);
         if (statusParam != null && !statusParam.isBlank()) {
-            StationStatus status;
-            try {
-                status = StationStatus.valueOf(statusParam.trim().toUpperCase());
-            } catch (IllegalArgumentException ex) {
-                throw new InvalidRequestException(
-                        "ERR_INVALID_QUERY_PARAM",
-                        "Parameter status station hanya mendukung ACTIVE atau INACTIVE");
-            }
+            StationStatus status =
+                    parseStatus(
+                            statusParam,
+                            "ERR_INVALID_QUERY_PARAM",
+                            "Parameter status station hanya mendukung ACTIVE atau INACTIVE");
             return stationRepository.findByStatusOrderByCreatedAtDesc(status, pageable);
         }
         return stationRepository.findAllByOrderByCreatedAtDesc(pageable);
@@ -89,14 +72,15 @@ public class StationService {
 
         Instant now = clock.instant();
         StationJpaEntity entity =
-                new StationJpaEntity(
-                        UUID.randomUUID(),
-                        name.trim(),
-                        address.trim(),
-                        StationStatus.ACTIVE,
-                        resolvedTz,
-                        now,
-                        now);
+                StationJpaEntity.builder()
+                        .id(UUID.randomUUID())
+                        .name(name.trim())
+                        .address(address.trim())
+                        .status(StationStatus.ACTIVE)
+                        .timezone(resolvedTz)
+                        .createdAt(now)
+                        .updatedAt(now)
+                        .build();
         StationJpaEntity saved = stationRepository.saveAndFlush(entity);
 
         Map<String, Object> newVal = new LinkedHashMap<>();
@@ -112,16 +96,7 @@ public class StationService {
                 null,
                 newVal);
 
-        MDC.put("operation", "STATION_CREATE");
-        MDC.put("stationId", saved.getId().toString());
-        MDC.put("outcome", "SUCCESS");
-        try {
-            log.info("Station created");
-        } finally {
-            MDC.remove("operation");
-            MDC.remove("stationId");
-            MDC.remove("outcome");
-        }
+        logStationEvent("STATION_CREATE", saved.getId(), "Station created");
         return saved;
     }
 
@@ -147,12 +122,11 @@ public class StationService {
             station.setAddress(address.trim());
         }
         if (statusParam != null && !statusParam.isBlank()) {
-            try {
-                station.setStatus(StationStatus.valueOf(statusParam.trim().toUpperCase()));
-            } catch (IllegalArgumentException ex) {
-                throw new InvalidRequestException(
-                        "ERR_VALIDATION_FAILED", "Status station harus ACTIVE atau INACTIVE");
-            }
+            station.setStatus(
+                    parseStatus(
+                            statusParam,
+                            "ERR_VALIDATION_FAILED",
+                            "Status station harus ACTIVE atau INACTIVE"));
         }
         station.setUpdatedAt(clock.instant());
         StationJpaEntity saved = stationRepository.saveAndFlush(station);
@@ -169,17 +143,16 @@ public class StationService {
                 oldVal,
                 newVal);
 
-        MDC.put("operation", "STATION_UPDATE");
-        MDC.put("stationId", saved.getId().toString());
-        MDC.put("outcome", "SUCCESS");
-        try {
-            log.info("Station updated");
-        } finally {
-            MDC.remove("operation");
-            MDC.remove("stationId");
-            MDC.remove("outcome");
-        }
+        logStationEvent("STATION_UPDATE", saved.getId(), "Station updated");
         return saved;
+    }
+
+    private StationStatus parseStatus(String rawStatus, String errorCode, String errorMessage) {
+        try {
+            return StationStatus.valueOf(rawStatus.trim().toUpperCase());
+        } catch (IllegalArgumentException ex) {
+            throw new InvalidRequestException(errorCode, errorMessage);
+        }
     }
 
     private void validateTimezone(String timezone) {
@@ -188,6 +161,19 @@ public class StationService {
         } catch (Exception ex) {
             throw new InvalidRequestException(
                     "ERR_VALIDATION_FAILED", "Timezone station tidak valid");
+        }
+    }
+
+    private void logStationEvent(String operation, UUID stationId, String message) {
+        MDC.put("operation", operation);
+        MDC.put("stationId", stationId.toString());
+        MDC.put("outcome", "SUCCESS");
+        try {
+            log.info(message);
+        } finally {
+            MDC.remove("operation");
+            MDC.remove("stationId");
+            MDC.remove("outcome");
         }
     }
 }

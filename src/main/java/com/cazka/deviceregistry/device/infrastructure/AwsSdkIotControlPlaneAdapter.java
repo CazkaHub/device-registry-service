@@ -7,8 +7,7 @@ import com.cazka.deviceregistry.device.domain.AwsIotControlPlanePort;
 import com.cazka.deviceregistry.device.domain.ProvisionedIotDevice;
 import jakarta.annotation.PreDestroy;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -27,6 +26,7 @@ import software.amazon.awssdk.services.iot.model.DetachPolicyRequest;
 import software.amazon.awssdk.services.iot.model.DetachThingPrincipalRequest;
 import software.amazon.awssdk.services.iot.model.UpdateCertificateRequest;
 
+@Slf4j
 @Component
 @ConditionalOnProperty(
         name = "cazka.registry.aws-iot-control-plane-enabled",
@@ -34,26 +34,10 @@ import software.amazon.awssdk.services.iot.model.UpdateCertificateRequest;
         matchIfMissing = true)
 public class AwsSdkIotControlPlaneAdapter implements AwsIotControlPlanePort {
 
-    private static final Logger log = LoggerFactory.getLogger(AwsSdkIotControlPlaneAdapter.class);
+    @Autowired private AwsIotProperties awsIotProperties;
+    @Autowired private RegistryProperties registryProperties;
 
-    private final AwsIotProperties awsIotProperties;
-    private final RegistryProperties registryProperties;
     private volatile IotClient iotClient;
-
-    @Autowired
-    public AwsSdkIotControlPlaneAdapter(
-            AwsIotProperties awsIotProperties, RegistryProperties registryProperties) {
-        this(awsIotProperties, registryProperties, null);
-    }
-
-    AwsSdkIotControlPlaneAdapter(
-            AwsIotProperties awsIotProperties,
-            RegistryProperties registryProperties,
-            IotClient iotClient) {
-        this.awsIotProperties = awsIotProperties;
-        this.registryProperties = registryProperties;
-        this.iotClient = iotClient;
-    }
 
     @Override
     public ProvisionedIotDevice provisionDevice(UUID deviceId) {
@@ -98,14 +82,15 @@ public class AwsSdkIotControlPlaneAdapter implements AwsIotControlPlanePort {
 
             String iotEndpoint = resolveIotEndpoint(client);
 
-            return new ProvisionedIotDevice(
-                    thingName,
-                    certificateId,
-                    certificateArn,
-                    policyName,
-                    certPem,
-                    privKey,
-                    iotEndpoint);
+            return ProvisionedIotDevice.builder()
+                    .awsThingName(thingName)
+                    .awsCertificateId(certificateId)
+                    .awsCertificateArn(certificateArn)
+                    .awsIotPolicyName(policyName)
+                    .deviceCertificatePem(certPem)
+                    .privateKeyPem(privKey)
+                    .iotEndpoint(iotEndpoint)
+                    .build();
         } catch (Exception ex) {
             log.error("AWS IoT Core provisioning failed for thing {}", thingName);
             cleanupPartialProvision(

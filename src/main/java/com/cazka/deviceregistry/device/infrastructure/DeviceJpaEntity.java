@@ -10,7 +10,18 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor
 @Entity
 @Table(name = "devices")
 public class DeviceJpaEntity {
@@ -57,81 +68,4 @@ public class DeviceJpaEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "revoked_reason", length = 50)
     private DeviceRevokeReason revokedReason;
-
-    protected DeviceJpaEntity() {}
-
-    public DeviceJpaEntity(
-            UUID id,
-            UUID lockerId,
-            DeviceStatus status,
-            String awsThingName,
-            String awsCertificateId,
-            String awsCertificateArn,
-            String awsIotPolicyName,
-            Instant activatedAt,
-            Instant revokedAt,
-            DeviceRevokeReason revokedReason) {
-        this.id = id;
-        this.lockerId = lockerId;
-        this.status = status;
-        this.awsThingName = awsThingName;
-        this.awsCertificateId = awsCertificateId;
-        this.awsCertificateArn = awsCertificateArn;
-        this.awsIotPolicyName = awsIotPolicyName;
-        this.activatedAt = activatedAt;
-        this.revokedAt = revokedAt;
-        this.revokedReason = revokedReason;
-    }
-
-    public UUID getId() {
-        return id;
-    }
-
-    public UUID getLockerId() {
-        return lockerId;
-    }
-
-    public DeviceStatus getStatus() {
-        return status;
-    }
-
-    public void setStatus(DeviceStatus status) {
-        this.status = status;
-    }
-
-    public String getAwsThingName() {
-        return awsThingName;
-    }
-
-    public String getAwsCertificateId() {
-        return awsCertificateId;
-    }
-
-    public String getAwsCertificateArn() {
-        return awsCertificateArn;
-    }
-
-    public String getAwsIotPolicyName() {
-        return awsIotPolicyName;
-    }
-
-    public Instant getActivatedAt() {
-        return activatedAt;
-    }
-
-    public Instant getRevokedAt() {
-        return revokedAt;
-    }
-
-    public void setRevokedAt(Instant revokedAt) {
-        this.revokedAt = revokedAt;
-    }
-
-    public DeviceRevokeReason getRevokedReason() {
-        return revokedReason;
-    }
-
-    public void setRevokedReason(DeviceRevokeReason revokedReason) {
-        this.revokedReason = revokedReason;
-    }
 }

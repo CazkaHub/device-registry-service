@@ -24,9 +24,9 @@ import jakarta.validation.Valid;
 import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -40,40 +40,16 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1")
 public class LockerDeviceController {
 
-    private final LockerAndDeviceService lockerAndDeviceService;
-    private final AwsIotProperties awsIotProperties;
-    private final Clock clock;
-
-    public LockerDeviceController(
-            LockerAndDeviceService lockerAndDeviceService,
-            AwsIotProperties awsIotProperties,
-            Clock clock) {
-        this.lockerAndDeviceService = lockerAndDeviceService;
-        this.awsIotProperties = awsIotProperties;
-        this.clock = clock;
-    }
+    @Autowired private LockerAndDeviceService lockerAndDeviceService;
+    @Autowired private AwsIotProperties awsIotProperties;
+    @Autowired private Clock clock;
 
     @GetMapping("/stations/{stationId}/lockers")
     public ResponseEntity<ApiResponse<List<LockerListItemResponse>>> listLockers(
             @PathVariable("stationId") UUID stationId) {
         List<LockerListItemResponse> items =
                 lockerAndDeviceService.listLockersByStation(stationId).stream()
-                        .map(locker -> {
-                            ActiveDeviceSummaryResponse activeDevice =
-                                    lockerAndDeviceService
-                                            .findActiveDevice(locker.getId())
-                                            .map(ActiveDeviceSummaryResponse::fromEntity)
-                                            .orElse(null);
-                            ActiveDeviceSummaryResponse latestDevice =
-                                    activeDevice != null
-                                            ? activeDevice
-                                            : lockerAndDeviceService
-                                                    .findLatestDevice(locker.getId())
-                                                    .map(ActiveDeviceSummaryResponse::fromEntity)
-                                                    .orElse(null);
-                            return LockerListItemResponse.fromEntity(
-                                    locker, activeDevice, latestDevice);
-                        })
+                        .map(this::toLockerListItem)
                         .toList();
         return ResponseEntity.ok(
                 ApiResponse.ok(
@@ -88,7 +64,7 @@ public class LockerDeviceController {
             @PathVariable("stationId") UUID stationId,
             @Valid @RequestBody ProvisionLockerRequest request,
             Authentication authentication) {
-        UUID actorId = extractActorId(authentication);
+        UUID actorId = JwtPrincipal.extractUserId(authentication);
         DeviceProvisionResult result =
                 lockerAndDeviceService.provisionLockerAndDevice(
                         stationId, request.getLabel(), actorId);
@@ -113,7 +89,7 @@ public class LockerDeviceController {
             @PathVariable("lockerId") UUID lockerId,
             @Valid @RequestBody ReplaceDeviceRequest request,
             Authentication authentication) {
-        UUID actorId = extractActorId(authentication);
+        UUID actorId = JwtPrincipal.extractUserId(authentication);
         DeviceReplaceResult result =
                 lockerAndDeviceService.replaceDevice(lockerId, request.getReason(), actorId);
 
@@ -138,7 +114,7 @@ public class LockerDeviceController {
             @PathVariable("deviceId") UUID deviceId,
             @Valid @RequestBody RevokeDeviceRequest request,
             Authentication authentication) {
-        UUID actorId = extractActorId(authentication);
+        UUID actorId = JwtPrincipal.extractUserId(authentication);
         DeviceJpaEntity revoked =
                 lockerAndDeviceService.revokeDevice(deviceId, request.getReason(), actorId);
         return ResponseEntity.ok(
@@ -154,7 +130,7 @@ public class LockerDeviceController {
             @PathVariable("lockerId") UUID lockerId,
             @Valid @RequestBody UpdateLockerLabelRequest request,
             Authentication authentication) {
-        UUID actorId = extractActorId(authentication);
+        UUID actorId = JwtPrincipal.extractUserId(authentication);
         LockerJpaEntity updated =
                 lockerAndDeviceService.updateLockerLabel(lockerId, request.getLabel(), actorId);
         return ResponseEntity.ok(
@@ -163,6 +139,22 @@ public class LockerDeviceController {
                         "Label locker berhasil diperbarui",
                         UpdateLockerResponse.fromEntity(updated),
                         clock.instant()));
+    }
+
+    private LockerListItemResponse toLockerListItem(LockerJpaEntity locker) {
+        ActiveDeviceSummaryResponse activeDevice =
+                lockerAndDeviceService
+                        .findActiveDevice(locker.getId())
+                        .map(ActiveDeviceSummaryResponse::fromEntity)
+                        .orElse(null);
+        ActiveDeviceSummaryResponse latestDevice =
+                activeDevice != null
+                        ? activeDevice
+                        : lockerAndDeviceService
+                                .findLatestDevice(locker.getId())
+                                .map(ActiveDeviceSummaryResponse::fromEntity)
+                                .orElse(null);
+        return LockerListItemResponse.fromEntity(locker, activeDevice, latestDevice);
     }
 
     private OneTimeCredentialsBundleResponse buildCredentialsBundle(
@@ -178,13 +170,5 @@ public class LockerDeviceController {
                 awsIotProperties.getRootCaPem(),
                 provisioned.getDeviceCertificatePem(),
                 provisioned.getPrivateKeyPem());
-    }
-
-    private UUID extractActorId(Authentication authentication) {
-        if (authentication == null
-                || !(authentication.getPrincipal() instanceof JwtPrincipal principal)) {
-            throw new AccessDeniedException("Principal tidak valid");
-        }
-        return principal.getUserId();
     }
 }

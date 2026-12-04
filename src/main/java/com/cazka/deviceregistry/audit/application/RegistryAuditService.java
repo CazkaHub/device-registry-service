@@ -8,6 +8,7 @@ import com.cazka.deviceregistry.config.RegistryProperties;
 import java.time.Clock;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -17,21 +18,10 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class RegistryAuditService {
 
-    private final SpringDataRegistryAuditLogRepository auditRepository;
-    private final RegistryProperties registryProperties;
-    private final ObjectMapper objectMapper;
-    private final Clock clock;
-
-    public RegistryAuditService(
-            SpringDataRegistryAuditLogRepository auditRepository,
-            RegistryProperties registryProperties,
-            ObjectMapper objectMapper,
-            Clock clock) {
-        this.auditRepository = auditRepository;
-        this.registryProperties = registryProperties;
-        this.objectMapper = objectMapper;
-        this.clock = clock;
-    }
+    @Autowired private SpringDataRegistryAuditLogRepository auditRepository;
+    @Autowired private RegistryProperties registryProperties;
+    @Autowired private ObjectMapper objectMapper;
+    @Autowired private Clock clock;
 
     public void record(
             UUID actorUserId,
@@ -42,16 +32,18 @@ public class RegistryAuditService {
             Map<String, Object> newValue) {
         String oldJson = oldValue == null ? null : objectMapper.writeValueAsString(oldValue);
         String newJson = newValue == null ? null : objectMapper.writeValueAsString(newValue);
+
         RegistryAuditLogJpaEntity entity =
-                new RegistryAuditLogJpaEntity(
-                        UUID.randomUUID(),
-                        actorUserId,
-                        action,
-                        targetType,
-                        targetId,
-                        oldJson,
-                        newJson,
-                        clock.instant());
+                RegistryAuditLogJpaEntity.builder()
+                        .id(UUID.randomUUID())
+                        .actorUserId(actorUserId)
+                        .action(action)
+                        .targetType(targetType)
+                        .targetId(targetId)
+                        .oldValue(oldJson)
+                        .newValue(newJson)
+                        .createdAt(clock.instant())
+                        .build();
         auditRepository.save(entity);
     }
 
@@ -71,16 +63,19 @@ public class RegistryAuditService {
 
         PageRequest pageable = PageRequest.of(resolvedPage - 1, resolvedLimit);
         if (targetTypeParam != null && !targetTypeParam.isBlank()) {
-            AuditTargetType targetType;
-            try {
-                targetType = AuditTargetType.valueOf(targetTypeParam.trim().toUpperCase());
-            } catch (IllegalArgumentException ex) {
-                throw new InvalidRequestException(
-                        "ERR_INVALID_QUERY_PARAM",
-                        "targetType hanya mendukung STATION, LOCKER, atau DEVICE");
-            }
+            AuditTargetType targetType = parseTargetType(targetTypeParam);
             return auditRepository.findByTargetTypeOrderByCreatedAtDesc(targetType, pageable);
         }
         return auditRepository.findAllByOrderByCreatedAtDesc(pageable);
+    }
+
+    private AuditTargetType parseTargetType(String targetTypeParam) {
+        try {
+            return AuditTargetType.valueOf(targetTypeParam.trim().toUpperCase());
+        } catch (IllegalArgumentException ex) {
+            throw new InvalidRequestException(
+                    "ERR_INVALID_QUERY_PARAM",
+                    "targetType hanya mendukung STATION, LOCKER, atau DEVICE");
+        }
     }
 }

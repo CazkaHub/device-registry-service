@@ -17,6 +17,7 @@ import com.cazka.deviceregistry.locker.infrastructure.SpringDataLockerRepository
 import com.cazka.deviceregistry.station.domain.StationStatus;
 import com.cazka.deviceregistry.station.infrastructure.SpringDataStationRepository;
 import com.cazka.deviceregistry.station.infrastructure.StationJpaEntity;
+import jakarta.annotation.PostConstruct;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -24,9 +25,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -34,35 +35,24 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+@Slf4j
 @Service
 public class LockerAndDeviceService {
 
-    private static final Logger log = LoggerFactory.getLogger(LockerAndDeviceService.class);
+    @Autowired private SpringDataStationRepository stationRepository;
+    @Autowired private SpringDataLockerRepository lockerRepository;
+    @Autowired private SpringDataDeviceRepository deviceRepository;
+    @Autowired private AwsIotControlPlanePort awsIotControlPlane;
+    @Autowired private RegistryAuditService auditService;
+    @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private Clock clock;
 
-    private final SpringDataStationRepository stationRepository;
-    private final SpringDataLockerRepository lockerRepository;
-    private final SpringDataDeviceRepository deviceRepository;
-    private final AwsIotControlPlanePort awsIotControlPlane;
-    private final RegistryAuditService auditService;
-    private final TransactionTemplate requiresNewTx;
-    private final Clock clock;
+    private TransactionTemplate requiresNewTx;
 
-    public LockerAndDeviceService(
-            SpringDataStationRepository stationRepository,
-            SpringDataLockerRepository lockerRepository,
-            SpringDataDeviceRepository deviceRepository,
-            AwsIotControlPlanePort awsIotControlPlane,
-            RegistryAuditService auditService,
-            PlatformTransactionManager transactionManager,
-            Clock clock) {
-        this.stationRepository = stationRepository;
-        this.lockerRepository = lockerRepository;
-        this.deviceRepository = deviceRepository;
-        this.awsIotControlPlane = awsIotControlPlane;
-        this.auditService = auditService;
+    @PostConstruct
+    void initTransactionTemplate() {
         this.requiresNewTx = new TransactionTemplate(transactionManager);
         this.requiresNewTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -103,27 +93,17 @@ public class LockerAndDeviceService {
                 Instant now = clock.instant();
                 LockerJpaEntity locker =
                         lockerRepository.saveAndFlush(
-                                new LockerJpaEntity(
-                                        lockerId,
-                                        stationId,
-                                        label,
-                                        LockerAdminStatus.ACTIVE,
-                                        null,
-                                        now,
-                                        now));
+                                LockerJpaEntity.builder()
+                                        .id(lockerId)
+                                        .stationId(stationId)
+                                        .label(label)
+                                        .status(LockerAdminStatus.ACTIVE)
+                                        .createdAt(now)
+                                        .updatedAt(now)
+                                        .build());
                 DeviceJpaEntity device =
                         deviceRepository.saveAndFlush(
-                                new DeviceJpaEntity(
-                                        deviceId,
-                                        lockerId,
-                                        DeviceStatus.ACTIVE,
-                                        provisioned.getAwsThingName(),
-                                        provisioned.getAwsCertificateId(),
-                                        provisioned.getAwsCertificateArn(),
-                                        provisioned.getAwsIotPolicyName(),
-                                        now,
-                                        null,
-                                        null));
+                                buildActiveDevice(deviceId, lockerId, provisioned, now));
 
                 Map<String, Object> auditData = new LinkedHashMap<>();
                 auditData.put("lockerId", lockerId.toString());
@@ -204,17 +184,7 @@ public class LockerAndDeviceService {
                         Instant now = clock.instant();
                         DeviceJpaEntity newDevice =
                                 deviceRepository.saveAndFlush(
-                                        new DeviceJpaEntity(
-                                                newDeviceId,
-                                                lockerId,
-                                                DeviceStatus.ACTIVE,
-                                                provisioned.getAwsThingName(),
-                                                provisioned.getAwsCertificateId(),
-                                                provisioned.getAwsCertificateArn(),
-                                                provisioned.getAwsIotPolicyName(),
-                                                now,
-                                                null,
-                                                null));
+                                        buildActiveDevice(newDeviceId, lockerId, provisioned, now));
 
                         Map<String, Object> oldVal = new LinkedHashMap<>();
                         oldVal.put(
@@ -390,17 +360,32 @@ public class LockerAndDeviceService {
             rejectionCode = "REJECTED_STATION_INACTIVE";
         }
 
-        return new DeviceContextResult(
-                device.getId(),
-                device.getStatus(),
-                locker.getId(),
-                locker.getLabel(),
-                locker.getStatus(),
-                station.getId(),
-                station.getName(),
-                station.getStatus(),
-                allowed,
-                rejectionCode);
+        return DeviceContextResult.builder()
+                .deviceId(device.getId())
+                .deviceStatus(device.getStatus())
+                .lockerId(locker.getId())
+                .lockerLabel(locker.getLabel())
+                .lockerStatus(locker.getStatus())
+                .stationId(station.getId())
+                .stationName(station.getName())
+                .stationStatus(station.getStatus())
+                .allowedToTransact(allowed)
+                .rejectionCode(rejectionCode)
+                .build();
+    }
+
+    private DeviceJpaEntity buildActiveDevice(
+            UUID deviceId, UUID lockerId, ProvisionedIotDevice provisioned, Instant activatedAt) {
+        return DeviceJpaEntity.builder()
+                .id(deviceId)
+                .lockerId(lockerId)
+                .status(DeviceStatus.ACTIVE)
+                .awsThingName(provisioned.getAwsThingName())
+                .awsCertificateId(provisioned.getAwsCertificateId())
+                .awsCertificateArn(provisioned.getAwsCertificateArn())
+                .awsIotPolicyName(provisioned.getAwsIotPolicyName())
+                .activatedAt(activatedAt)
+                .build();
     }
 
     private void logSafe(

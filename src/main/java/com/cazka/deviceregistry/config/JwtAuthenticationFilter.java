@@ -10,29 +10,25 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.List;
 import org.jspecify.annotations.NonNull;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.ObjectMapper;
 
+@Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final String BEARER_PREFIX = "Bearer ";
 
-    private final RsaJwtVerifier jwtVerifier;
-    private final ObjectMapper objectMapper;
-    private final Clock clock;
-
-    public JwtAuthenticationFilter(
-            RsaJwtVerifier jwtVerifier, ObjectMapper objectMapper, Clock clock) {
-        this.jwtVerifier = jwtVerifier;
-        this.objectMapper = objectMapper;
-        this.clock = clock;
-    }
+    @Autowired private RsaJwtVerifier jwtVerifier;
+    @Autowired private ObjectMapper objectMapper;
+    @Autowired private Clock clock;
 
     @Override
     protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
@@ -57,16 +53,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         RsaJwtVerifier.VerificationResult result = jwtVerifier.verify(token);
         if (!result.isValid()) {
             SecurityContextHolder.clearContext();
-            response.setStatus(HttpStatus.UNAUTHORIZED.value());
-            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-            response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-            String message =
-                    "ERR_TOKEN_EXPIRED".equals(result.getErrorCode())
-                            ? "Access token sudah kedaluwarsa"
-                            : "Token autentikasi tidak valid atau tidak ditemukan";
-            ApiErrorResponse body =
-                    ApiErrorResponse.of(result.getErrorCode(), message, clock.instant());
-            response.getWriter().write(objectMapper.writeValueAsString(body));
+            writeUnauthorizedResponse(response, result.getErrorCode());
             return;
         }
 
@@ -77,5 +64,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 new UsernamePasswordAuthenticationToken(principal, null, List.of(authority));
         SecurityContextHolder.getContext().setAuthentication(authentication);
         filterChain.doFilter(request, response);
+    }
+
+    private void writeUnauthorizedResponse(HttpServletResponse response, String errorCode)
+            throws IOException {
+        String message =
+                "ERR_TOKEN_EXPIRED".equals(errorCode)
+                        ? "Access token sudah kedaluwarsa"
+                        : "Token autentikasi tidak valid atau tidak ditemukan";
+        response.setStatus(HttpStatus.UNAUTHORIZED.value());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        ApiErrorResponse body = ApiErrorResponse.of(errorCode, message, clock.instant());
+        response.getWriter().write(objectMapper.writeValueAsString(body));
     }
 }

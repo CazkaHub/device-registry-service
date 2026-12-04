@@ -3,7 +3,13 @@ package com.cazka.deviceregistry.device.api.dto;
 import com.cazka.deviceregistry.locker.domain.LockerAdminStatus;
 import jakarta.validation.constraints.NotNull;
 import java.util.UUID;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
 public class UpdateLockerServiceStatusRequest {
 
     @NotNull(message = "status wajib diisi")
@@ -13,30 +19,4 @@ public class UpdateLockerServiceStatusRequest {
 
     @NotNull(message = "actorUserId wajib diisi")
     private UUID actorUserId;
-
-    public UpdateLockerServiceStatusRequest() {}
-
-    public LockerAdminStatus getStatus() {
-        return status;
-    }
-
-    public void setStatus(LockerAdminStatus status) {
-        this.status = status;
-    }
-
-    public String getReason() {
-        return reason;
-    }
-
-    public void setReason(String reason) {
-        this.reason = reason;
-    }
-
-    public UUID getActorUserId() {
-        return actorUserId;
-    }
-
-    public void setActorUserId(UUID actorUserId) {
-        this.actorUserId = actorUserId;
-    }
 }

@@ -9,7 +9,18 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor
 @Entity
 @Table(name = "lockers")
 public class LockerJpaEntity {
@@ -36,67 +47,4 @@ public class LockerJpaEntity {
 
     @Column(name = "updated_at")
     private Instant updatedAt;
-
-    protected LockerJpaEntity() {}
-
-    public LockerJpaEntity(
-            UUID id,
-            UUID stationId,
-            String label,
-            LockerAdminStatus status,
-            String outOfServiceReason,
-            Instant createdAt,
-            Instant updatedAt) {
-        this.id = id;
-        this.stationId = stationId;
-        this.label = label;
-        this.status = status;
-        this.outOfServiceReason = outOfServiceReason;
-        this.createdAt = createdAt;
-        this.updatedAt = updatedAt;
-    }
-
-    public UUID getId() {
-        return id;
-    }
-
-    public UUID getStationId() {
-        return stationId;
-    }
-
-    public String getLabel() {
-        return label;
-    }
-
-    public void setLabel(String label) {
-        this.label = label;
-    }
-
-    public LockerAdminStatus getStatus() {
-        return status;
-    }
-
-    public void setStatus(LockerAdminStatus status) {
-        this.status = status;
-    }
-
-    public String getOutOfServiceReason() {
-        return outOfServiceReason;
-    }
-
-    public void setOutOfServiceReason(String outOfServiceReason) {
-        this.outOfServiceReason = outOfServiceReason;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
-
-    public void setUpdatedAt(Instant updatedAt) {
-        this.updatedAt = updatedAt;
-    }
 }

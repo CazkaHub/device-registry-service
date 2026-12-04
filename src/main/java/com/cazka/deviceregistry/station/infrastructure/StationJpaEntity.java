@@ -9,7 +9,18 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor
 @Entity
 @Table(name = "stations")
 public class StationJpaEntity {
@@ -36,67 +47,4 @@ public class StationJpaEntity {
 
     @Column(name = "updated_at")
     private Instant updatedAt;
-
-    protected StationJpaEntity() {}
-
-    public StationJpaEntity(
-            UUID id,
-            String name,
-            String address,
-            StationStatus status,
-            String timezone,
-            Instant createdAt,
-            Instant updatedAt) {
-        this.id = id;
-        this.name = name;
-        this.address = address;
-        this.status = status;
-        this.timezone = timezone;
-        this.createdAt = createdAt;
-        this.updatedAt = updatedAt;
-    }
-
-    public UUID getId() {
-        return id;
-    }
-
-    public String getName() {
-        return name;
-    }
-
-    public void setName(String name) {
-        this.name = name;
-    }
-
-    public String getAddress() {
-        return address;
-    }
-
-    public void setAddress(String address) {
-        this.address = address;
-    }
-
-    public StationStatus getStatus() {
-        return status;
-    }
-
-    public void setStatus(StationStatus status) {
-        this.status = status;
-    }
-
-    public String getTimezone() {
-        return timezone;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
-
-    public void setUpdatedAt(Instant updatedAt) {
-        this.updatedAt = updatedAt;
-    }
 }

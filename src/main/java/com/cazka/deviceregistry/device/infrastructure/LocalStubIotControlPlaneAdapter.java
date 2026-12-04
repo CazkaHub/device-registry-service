@@ -5,8 +5,8 @@ import com.cazka.deviceregistry.config.RegistryProperties;
 import com.cazka.deviceregistry.device.domain.AwsIotControlPlanePort;
 import com.cazka.deviceregistry.device.domain.ProvisionedIotDevice;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -15,21 +15,13 @@ import org.springframework.stereotype.Component;
  * Allows locker/device provisioning, replacement, and revocation testing without live AWS IAM
  * credentials. Production always uses {@link AwsSdkIotControlPlaneAdapter}.
  */
+@Slf4j
 @Component
 @ConditionalOnProperty(name = "cazka.registry.aws-iot-control-plane-enabled", havingValue = "false")
 public class LocalStubIotControlPlaneAdapter implements AwsIotControlPlanePort {
 
-    private static final Logger log =
-            LoggerFactory.getLogger(LocalStubIotControlPlaneAdapter.class);
-
-    private final AwsIotProperties awsIotProperties;
-    private final RegistryProperties registryProperties;
-
-    public LocalStubIotControlPlaneAdapter(
-            AwsIotProperties awsIotProperties, RegistryProperties registryProperties) {
-        this.awsIotProperties = awsIotProperties;
-        this.registryProperties = registryProperties;
-    }
+    @Autowired private AwsIotProperties awsIotProperties;
+    @Autowired private RegistryProperties registryProperties;
 
     @Override
     public ProvisionedIotDevice provisionDevice(UUID deviceId) {

@@ -12,10 +12,10 @@ import jakarta.validation.Valid;
 import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -30,13 +30,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/stations")
 public class StationController {
 
-    private final StationService stationService;
-    private final Clock clock;
-
-    public StationController(StationService stationService, Clock clock) {
-        this.stationService = stationService;
-        this.clock = clock;
-    }
+    @Autowired private StationService stationService;
+    @Autowired private Clock clock;
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<StationResponse>>> listStations(
@@ -47,54 +42,33 @@ public class StationController {
         List<StationResponse> items =
                 result.getContent().stream()
                         .map(s ->
-                                new StationResponse(
-                                        s.getId(),
-                                        s.getName(),
-                                        s.getAddress(),
-                                        s.getStatus(),
-                                        s.getTimezone(),
-                                        stationService.countLockers(s.getId()),
-                                        s.getCreatedAt(),
-                                        s.getUpdatedAt()))
+                                StationResponse.fromEntity(
+                                        s, stationService.countLockers(s.getId())))
                         .toList();
-        PageMeta meta =
-                new PageMeta(
-                        result.getNumber() + 1,
-                        result.getSize(),
-                        result.getTotalElements(),
-                        result.getTotalPages());
+
         return ResponseEntity.ok(
                 ApiResponse.okPaged(
                         "SUCCESS",
                         "Daftar station berhasil diambil",
                         items,
-                        meta,
+                        PageMeta.from(result),
                         clock.instant()));
     }
 
     @PostMapping
     public ResponseEntity<ApiResponse<StationResponse>> createStation(
             @Valid @RequestBody CreateStationRequest request, Authentication authentication) {
-        UUID actorId = extractActorId(authentication);
+        UUID actorId = JwtPrincipal.extractUserId(authentication);
         StationJpaEntity created =
                 stationService.createStation(
                         request.getName(), request.getAddress(), request.getTimezone(), actorId);
-        StationResponse data =
-                new StationResponse(
-                        created.getId(),
-                        created.getName(),
-                        created.getAddress(),
-                        created.getStatus(),
-                        created.getTimezone(),
-                        0L,
-                        created.getCreatedAt(),
-                        created.getUpdatedAt());
+
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(
                         ApiResponse.ok(
                                 "STATION_CREATED",
                                 "Station baru berhasil dibuat",
-                                data,
+                                StationResponse.fromEntity(created, 0L),
                                 clock.instant()));
     }
 
@@ -103,7 +77,7 @@ public class StationController {
             @PathVariable("stationId") UUID stationId,
             @Valid @RequestBody UpdateStationRequest request,
             Authentication authentication) {
-        UUID actorId = extractActorId(authentication);
+        UUID actorId = JwtPrincipal.extractUserId(authentication);
         StationJpaEntity updated =
                 stationService.updateStation(
                         stationId,
@@ -111,26 +85,12 @@ public class StationController {
                         request.getAddress(),
                         request.getStatus(),
                         actorId);
-        StationResponse data =
-                new StationResponse(
-                        updated.getId(),
-                        updated.getName(),
-                        updated.getAddress(),
-                        updated.getStatus(),
-                        updated.getTimezone(),
-                        null,
-                        updated.getCreatedAt(),
-                        updated.getUpdatedAt());
+
         return ResponseEntity.ok(
                 ApiResponse.ok(
-                        "STATION_UPDATED", "Station berhasil diperbarui", data, clock.instant()));
-    }
-
-    private UUID extractActorId(Authentication authentication) {
-        if (authentication == null
-                || !(authentication.getPrincipal() instanceof JwtPrincipal principal)) {
-            throw new AccessDeniedException("Principal tidak valid");
-        }
-        return principal.getUserId();
+                        "STATION_UPDATED",
+                        "Station berhasil diperbarui",
+                        StationResponse.fromEntity(updated, null),
+                        clock.instant()));
     }
 }

@@ -9,7 +9,16 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
+@Getter
+@Builder
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor
 @Entity
 @Table(name = "registry_audit_logs")
 public class RegistryAuditLogJpaEntity {
@@ -39,57 +48,4 @@ public class RegistryAuditLogJpaEntity {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
-
-    protected RegistryAuditLogJpaEntity() {}
-
-    public RegistryAuditLogJpaEntity(
-            UUID id,
-            UUID actorUserId,
-            String action,
-            AuditTargetType targetType,
-            UUID targetId,
-            String oldValue,
-            String newValue,
-            Instant createdAt) {
-        this.id = id;
-        this.actorUserId = actorUserId;
-        this.action = action;
-        this.targetType = targetType;
-        this.targetId = targetId;
-        this.oldValue = oldValue;
-        this.newValue = newValue;
-        this.createdAt = createdAt;
-    }
-
-    public UUID getId() {
-        return id;
-    }
-
-    public UUID getActorUserId() {
-        return actorUserId;
-    }
-
-    public String getAction() {
-        return action;
-    }
-
-    public AuditTargetType getTargetType() {
-        return targetType;
-    }
-
-    public UUID getTargetId() {
-        return targetId;
-    }
-
-    public String getOldValue() {
-        return oldValue;
-    }
-
-    public String getNewValue() {
-        return newValue;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
 }

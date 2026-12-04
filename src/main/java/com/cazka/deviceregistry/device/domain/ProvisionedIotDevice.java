@@ -1,5 +1,12 @@
 package com.cazka.deviceregistry.device.domain;
 
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+
+@Getter
+@Builder
+@AllArgsConstructor
 public class ProvisionedIotDevice {
 
     private final String awsThingName;
@@ -25,51 +32,6 @@ public class ProvisionedIotDevice {
                 deviceCertificatePem,
                 privateKeyPem,
                 null);
-    }
-
-    public ProvisionedIotDevice(
-            String awsThingName,
-            String awsCertificateId,
-            String awsCertificateArn,
-            String awsIotPolicyName,
-            String deviceCertificatePem,
-            String privateKeyPem,
-            String iotEndpoint) {
-        this.awsThingName = awsThingName;
-        this.awsCertificateId = awsCertificateId;
-        this.awsCertificateArn = awsCertificateArn;
-        this.awsIotPolicyName = awsIotPolicyName;
-        this.deviceCertificatePem = deviceCertificatePem;
-        this.privateKeyPem = privateKeyPem;
-        this.iotEndpoint = iotEndpoint;
-    }
-
-    public String getAwsThingName() {
-        return awsThingName;
-    }
-
-    public String getAwsCertificateId() {
-        return awsCertificateId;
-    }
-
-    public String getAwsCertificateArn() {
-        return awsCertificateArn;
-    }
-
-    public String getAwsIotPolicyName() {
-        return awsIotPolicyName;
-    }
-
-    public String getDeviceCertificatePem() {
-        return deviceCertificatePem;
-    }
-
-    public String getPrivateKeyPem() {
-        return privateKeyPem;
-    }
-
-    public String getIotEndpoint() {
-        return iotEndpoint;
     }
 
     @Override

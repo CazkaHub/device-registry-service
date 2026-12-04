@@ -1,8 +1,12 @@
 package com.cazka.deviceregistry.config;
 
 import com.cazka.deviceregistry.common.response.ApiErrorResponse;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -20,12 +24,21 @@ import tools.jackson.databind.ObjectMapper;
 @EnableWebSecurity
 public class SecurityConfig {
 
-    @Bean
-    public SecurityFilterChain securityFilterChain(
-            HttpSecurity http, RsaJwtVerifier jwtVerifier, ObjectMapper objectMapper, Clock clock) {
-        JwtAuthenticationFilter jwtFilter =
-                new JwtAuthenticationFilter(jwtVerifier, objectMapper, clock);
+    @Autowired private JwtAuthenticationFilter jwtAuthenticationFilter;
+    @Autowired private ObjectMapper objectMapper;
+    @Autowired private Clock clock;
 
+    @Bean
+    public FilterRegistrationBean<JwtAuthenticationFilter> jwtFilterRegistration(
+            JwtAuthenticationFilter filter) {
+        FilterRegistrationBean<JwtAuthenticationFilter> registration =
+                new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) {
         return http.csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(
                         session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -47,34 +60,30 @@ public class SecurityConfig {
                                 .anyRequest()
                                 .authenticated())
                 .exceptionHandling(ex ->
-                        ex.authenticationEntryPoint(
-                                        (_, response, _) -> {
-                                            response.setStatus(HttpStatus.UNAUTHORIZED.value());
-                                            response.setContentType(
-                                                    MediaType.APPLICATION_JSON_VALUE);
-                                            response.setCharacterEncoding(
-                                                    StandardCharsets.UTF_8.name());
-                                            ApiErrorResponse body =
-                                                    ApiErrorResponse.of(
-                                                            "ERR_UNAUTHORIZED",
-                                                            "Token autentikasi tidak valid atau tidak ditemukan",
-                                                            clock.instant());
-                                            response.getWriter()
-                                                    .write(objectMapper.writeValueAsString(body));
-                                        })
-                                .accessDeniedHandler((_, response, _) -> {
-                                    response.setStatus(HttpStatus.FORBIDDEN.value());
-                                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                                    response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-                                    ApiErrorResponse body =
-                                            ApiErrorResponse.of(
-                                                    "ERR_FORBIDDEN_ROLE",
-                                                    "Anda tidak memiliki izin untuk mengakses resource ini",
-                                                    clock.instant());
-                                    response.getWriter()
-                                            .write(objectMapper.writeValueAsString(body));
-                                }))
-                .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
+                        ex.authenticationEntryPoint((_, response, _) ->
+                                        writeJsonError(
+                                                response,
+                                                HttpStatus.UNAUTHORIZED,
+                                                "ERR_UNAUTHORIZED",
+                                                "Token autentikasi tidak valid atau tidak ditemukan"))
+                                .accessDeniedHandler((_, response, _) ->
+                                        writeJsonError(
+                                                response,
+                                                HttpStatus.FORBIDDEN,
+                                                "ERR_FORBIDDEN_ROLE",
+                                                "Anda tidak memiliki izin untuk mengakses resource ini")))
+                .addFilterBefore(
+                        jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
+    }
+
+    private void writeJsonError(
+            HttpServletResponse response, HttpStatus status, String errorCode, String message)
+            throws IOException {
+        response.setStatus(status.value());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        ApiErrorResponse body = ApiErrorResponse.of(errorCode, message, clock.instant());
+        response.getWriter().write(objectMapper.writeValueAsString(body));
     }
 }
