@@ -29,7 +29,16 @@ public class LocalStubIotControlPlaneAdapter implements AwsIotControlPlanePort {
         String certId = UUID.randomUUID().toString().replace("-", "");
         String certArn =
                 "arn:aws:iot:" + awsIotProperties.getRegion() + ":000000000000:cert/" + certId;
-        String policyName = awsIotProperties.getDefaultPolicyName();
+        String configuredPolicy = awsIotProperties.getDefaultPolicyName();
+        if (configuredPolicy != null
+                && !configuredPolicy.isBlank()
+                && !AwsIotProperties.DEVICE_POLICY_NAME.equals(configuredPolicy.trim())) {
+            log.warn(
+                    "Ignoring configured aws.iot.default-policy-name='{}' in local stub; enforcing '{}'",
+                    configuredPolicy.trim(),
+                    AwsIotProperties.DEVICE_POLICY_NAME);
+        }
+        String policyName = AwsIotProperties.DEVICE_POLICY_NAME;
 
         log.warn(
                 "Local IoT stub mode is active (cazka.registry.aws-iot-control-plane-enabled=false); dummy credentials generated for thingName={} CANNOT connect to AWS IoT Core",

@@ -224,6 +224,79 @@ class AwsSdkIotControlPlaneAdapterTest {
         assertThat(deleteThingCaptor.getValue().thingName()).isEqualTo(expectedThingName);
     }
 
+    @Test
+    void provisionDeviceEnforcesChargeLockerDevicePolicyEvenWhenConfiguredPolicyDiffers() {
+        IotClient iotClient = mock(IotClient.class);
+        AwsIotProperties awsIotProperties = new AwsIotProperties();
+        awsIotProperties.setBrokerEndpoint("abc123-ats.iot.ap-southeast-1.amazonaws.com");
+        awsIotProperties.setDefaultPolicyName("ChargeLockerDeviceStrictPolicy");
+        RegistryProperties registryProperties = new RegistryProperties();
+
+        EphemeralCertBundle generated =
+                TestX509Support.generateSelfSignedRsa("cazka-esp32-policy-override", false);
+        String certArn = "arn:aws:iot:ap-southeast-1:123456789012:cert/cert-override";
+
+        when(iotClient.createKeysAndCertificate(any(CreateKeysAndCertificateRequest.class)))
+                .thenReturn(
+                        CreateKeysAndCertificateResponse.builder()
+                                .certificateId("cert-override")
+                                .certificateArn(certArn)
+                                .certificatePem(generated.getCertificatePem())
+                                .keyPair(
+                                        KeyPair.builder()
+                                                .privateKey(generated.getPkcs1PrivateKeyPem())
+                                                .build())
+                                .build());
+
+        AwsSdkIotControlPlaneAdapter adapter =
+                createAdapter(awsIotProperties, registryProperties, iotClient);
+
+        ProvisionedIotDevice result = adapter.provisionDevice(UUID.randomUUID());
+
+        ArgumentCaptor<AttachPolicyRequest> policyCaptor =
+                ArgumentCaptor.forClass(AttachPolicyRequest.class);
+        verify(iotClient).attachPolicy(policyCaptor.capture());
+        assertThat(policyCaptor.getValue().policyName()).isEqualTo("ChargeLocker-Device-Policy");
+        assertThat(policyCaptor.getValue().target()).isEqualTo(certArn);
+        assertThat(result.getAwsIotPolicyName()).isEqualTo("ChargeLocker-Device-Policy");
+    }
+
+    @Test
+    void provisionDeviceEnforcesChargeLockerDevicePolicyWhenConfiguredPolicyIsBlank() {
+        IotClient iotClient = mock(IotClient.class);
+        AwsIotProperties awsIotProperties = new AwsIotProperties();
+        awsIotProperties.setBrokerEndpoint("abc123-ats.iot.ap-southeast-1.amazonaws.com");
+        awsIotProperties.setDefaultPolicyName("   ");
+        RegistryProperties registryProperties = new RegistryProperties();
+
+        EphemeralCertBundle generated =
+                TestX509Support.generateSelfSignedRsa("cazka-esp32-policy-blank", false);
+        String certArn = "arn:aws:iot:ap-southeast-1:123456789012:cert/cert-blank";
+
+        when(iotClient.createKeysAndCertificate(any(CreateKeysAndCertificateRequest.class)))
+                .thenReturn(
+                        CreateKeysAndCertificateResponse.builder()
+                                .certificateId("cert-blank")
+                                .certificateArn(certArn)
+                                .certificatePem(generated.getCertificatePem())
+                                .keyPair(
+                                        KeyPair.builder()
+                                                .privateKey(generated.getPkcs1PrivateKeyPem())
+                                                .build())
+                                .build());
+
+        AwsSdkIotControlPlaneAdapter adapter =
+                createAdapter(awsIotProperties, registryProperties, iotClient);
+
+        ProvisionedIotDevice result = adapter.provisionDevice(UUID.randomUUID());
+
+        ArgumentCaptor<AttachPolicyRequest> policyCaptor =
+                ArgumentCaptor.forClass(AttachPolicyRequest.class);
+        verify(iotClient).attachPolicy(policyCaptor.capture());
+        assertThat(policyCaptor.getValue().policyName()).isEqualTo("ChargeLocker-Device-Policy");
+        assertThat(result.getAwsIotPolicyName()).isEqualTo("ChargeLocker-Device-Policy");
+    }
+
     private AwsSdkIotControlPlaneAdapter createAdapter(
             AwsIotProperties awsIotProperties,
             RegistryProperties registryProperties,

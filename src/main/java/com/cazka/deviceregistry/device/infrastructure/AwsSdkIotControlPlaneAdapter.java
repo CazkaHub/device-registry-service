@@ -51,17 +51,7 @@ public class AwsSdkIotControlPlaneAdapter implements AwsIotControlPlanePort {
                         ? configuredPrefix.trim()
                         : DEFAULT_THING_NAME_PREFIX;
         String thingName = thingPrefix + deviceId;
-        String policyName =
-                awsIotProperties.getDefaultPolicyName() != null
-                        ? awsIotProperties.getDefaultPolicyName().trim()
-                        : "";
-
-        if (policyName.isBlank()) {
-            log.error("AWS IoT Core provisioning aborted: aws.iot.default-policy-name is blank");
-            throw new AwsIotOperationException(
-                    "ERR_AWS_IOT_PROVISIONING_FAILED",
-                    "Konfigurasi AWS IoT policy perangkat tidak valid");
-        }
+        String policyName = resolvePolicyName();
 
         boolean thingCreated = false;
         boolean policyAttached = false;
@@ -272,6 +262,19 @@ public class AwsSdkIotControlPlaneAdapter implements AwsIotControlPlanePort {
                     thingName,
                     describeError(ex));
         }
+    }
+
+    private String resolvePolicyName() {
+        String configuredPolicy = awsIotProperties.getDefaultPolicyName();
+        if (configuredPolicy != null
+                && !configuredPolicy.isBlank()
+                && !AwsIotProperties.DEVICE_POLICY_NAME.equals(configuredPolicy.trim())) {
+            log.warn(
+                    "Ignoring configured aws.iot.default-policy-name='{}'; enforcing '{}'",
+                    configuredPolicy.trim(),
+                    AwsIotProperties.DEVICE_POLICY_NAME);
+        }
+        return AwsIotProperties.DEVICE_POLICY_NAME;
     }
 
     private String resolveIotEndpoint(IotClient client) {
