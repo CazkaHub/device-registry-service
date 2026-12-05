@@ -14,4 +14,5 @@ public class AwsIotProperties {
     private int mqttPort = 8883;
     private String defaultPolicyName = "ChargeLocker-Device-Policy";
     private String rootCaPem = "";
+    private String rootCaPath = "classpath:certs/AmazonRootCA1.pem";
 }

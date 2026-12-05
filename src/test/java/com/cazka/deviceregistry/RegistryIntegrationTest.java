@@ -17,6 +17,7 @@ import com.cazka.deviceregistry.audit.infrastructure.SpringDataRegistryAuditLogR
 import com.cazka.deviceregistry.common.exception.AwsIotOperationException;
 import com.cazka.deviceregistry.device.domain.AwsIotControlPlanePort;
 import com.cazka.deviceregistry.device.domain.ProvisionedIotDevice;
+import com.cazka.deviceregistry.device.infrastructure.PemCredentialValidator;
 import com.cazka.deviceregistry.device.infrastructure.SpringDataDeviceRepository;
 import com.cazka.deviceregistry.locker.infrastructure.SpringDataLockerRepository;
 import com.cazka.deviceregistry.station.infrastructure.SpringDataStationRepository;
@@ -164,24 +165,39 @@ class RegistryIntegrationTest {
                         .andExpect(jsonPath("$.data.locker.label").value("L-01"))
                         .andExpect(jsonPath("$.data.device.status").value("ACTIVE"))
                         .andExpect(
-                                jsonPath("$.data.oneTimeCredentialsBundle.deviceId")
+                                jsonPath("$.data.oneTimeCredentialsBundle.awsThingName")
                                         .value(org.hamcrest.Matchers.startsWith("cazka-esp32-")))
-                        .andExpect(
-                                jsonPath("$.data.oneTimeCredentialsBundle.iotEndpoint")
-                                        .value("test-ats.iot.ap-southeast-1.amazonaws.com"))
-                        .andExpect(jsonPath("$.data.oneTimeCredentialsBundle.certPem").isNotEmpty())
-                        .andExpect(jsonPath("$.data.oneTimeCredentialsBundle.privKey").isNotEmpty())
                         .andExpect(
                                 jsonPath("$.data.oneTimeCredentialsBundle.mqttBrokerEndpoint")
                                         .value("test-ats.iot.ap-southeast-1.amazonaws.com"))
                         .andExpect(jsonPath("$.data.oneTimeCredentialsBundle.mqttPort").value(8883))
                         .andExpect(
+                                jsonPath("$.data.oneTimeCredentialsBundle.rootCaPem").isNotEmpty())
+                        .andExpect(
+                                jsonPath("$.data.oneTimeCredentialsBundle.deviceCertificatePem")
+                                        .isNotEmpty())
+                        .andExpect(
                                 jsonPath("$.data.oneTimeCredentialsBundle.privateKeyPem")
                                         .isNotEmpty())
+                        .andExpect(
+                                jsonPath("$.data.oneTimeCredentialsBundle.certPem").doesNotExist())
+                        .andExpect(
+                                jsonPath("$.data.oneTimeCredentialsBundle.privKey").doesNotExist())
+                        .andExpect(
+                                jsonPath("$.data.oneTimeCredentialsBundle.iotEndpoint")
+                                        .doesNotExist())
+                        .andExpect(
+                                jsonPath("$.data.oneTimeCredentialsBundle.deviceId").doesNotExist())
                         .andReturn();
 
         JsonNode provData =
                 objectMapper.readTree(provResult.getResponse().getContentAsString()).path("data");
+        String rootCaPem = provData.path("oneTimeCredentialsBundle").path("rootCaPem").asString();
+        assertThat(
+                        PemCredentialValidator.parseAndValidateX509Certificate(rootCaPem)
+                                .getSubjectX500Principal()
+                                .getName())
+                .contains("CN=Amazon Root CA 1");
         String lockerId = provData.path("locker").path("lockerId").asString();
         String firstDeviceId = provData.path("device").path("deviceId").asString();
 

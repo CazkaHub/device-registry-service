@@ -5,12 +5,14 @@ import com.cazka.deviceregistry.config.AwsIotProperties;
 import com.cazka.deviceregistry.config.RegistryProperties;
 import com.cazka.deviceregistry.device.domain.AwsIotControlPlanePort;
 import com.cazka.deviceregistry.device.domain.ProvisionedIotDevice;
+import com.cazka.deviceregistry.device.infrastructure.PemCredentialValidator.ValidatedDeviceCredentials;
 import jakarta.annotation.PreDestroy;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import software.amazon.awssdk.awscore.exception.AwsServiceException;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.iot.IotClient;
 import software.amazon.awssdk.services.iot.model.AttachPolicyRequest;
@@ -34,6 +36,8 @@ import software.amazon.awssdk.services.iot.model.UpdateCertificateRequest;
         matchIfMissing = true)
 public class AwsSdkIotControlPlaneAdapter implements AwsIotControlPlanePort {
 
+    private static final String DEFAULT_THING_NAME_PREFIX = "cazka-esp32-";
+
     @Autowired private AwsIotProperties awsIotProperties;
     @Autowired private RegistryProperties registryProperties;
 
@@ -41,8 +45,23 @@ public class AwsSdkIotControlPlaneAdapter implements AwsIotControlPlanePort {
 
     @Override
     public ProvisionedIotDevice provisionDevice(UUID deviceId) {
-        String thingName = registryProperties.getRegistry().getThingNamePrefix() + deviceId;
-        String policyName = awsIotProperties.getDefaultPolicyName();
+        String configuredPrefix = registryProperties.getRegistry().getThingNamePrefix();
+        String thingPrefix =
+                configuredPrefix != null && !configuredPrefix.isBlank()
+                        ? configuredPrefix.trim()
+                        : DEFAULT_THING_NAME_PREFIX;
+        String thingName = thingPrefix + deviceId;
+        String policyName =
+                awsIotProperties.getDefaultPolicyName() != null
+                        ? awsIotProperties.getDefaultPolicyName().trim()
+                        : "";
+
+        if (policyName.isBlank()) {
+            log.error("AWS IoT Core provisioning aborted: aws.iot.default-policy-name is blank");
+            throw new AwsIotOperationException(
+                    "ERR_AWS_IOT_PROVISIONING_FAILED",
+                    "Konfigurasi AWS IoT policy perangkat tidak valid");
+        }
 
         boolean thingCreated = false;
         boolean policyAttached = false;
@@ -56,16 +75,27 @@ public class AwsSdkIotControlPlaneAdapter implements AwsIotControlPlanePort {
             client.createThing(CreateThingRequest.builder().thingName(thingName).build());
             thingCreated = true;
 
-            // 2. Generate pasangan X.509 Certificate & Private Key aktif
+            // 2. Generate pasangan X.509 Certificate & Private Key aktif per perangkat
             CreateKeysAndCertificateResponse certResponse =
                     client.createKeysAndCertificate(
                             CreateKeysAndCertificateRequest.builder().setAsActive(true).build());
+            if (certResponse == null
+                    || certResponse.certificateId() == null
+                    || certResponse.certificateId().isBlank()
+                    || certResponse.certificateArn() == null
+                    || certResponse.certificateArn().isBlank()
+                    || certResponse.keyPair() == null) {
+                throw new IllegalStateException(
+                        "AWS IoT Core returned an incomplete certificate/key response");
+            }
             certificateId = certResponse.certificateId();
             certificateArn = certResponse.certificateArn();
-            String certPem = certResponse.certificatePem();
-            String privKey = certResponse.keyPair().privateKey();
 
-            // 3. Ikat Policy dinamis & Thing ke sertifikat baru
+            ValidatedDeviceCredentials validatedCredentials =
+                    PemCredentialValidator.normalizeAndValidateDeviceCredentials(
+                            certResponse.certificatePem(), certResponse.keyPair().privateKey());
+
+            // 3. Ikat Policy & Thing ke sertifikat baru
             client.attachPolicy(
                     AttachPolicyRequest.builder()
                             .policyName(policyName)
@@ -82,17 +112,28 @@ public class AwsSdkIotControlPlaneAdapter implements AwsIotControlPlanePort {
 
             String iotEndpoint = resolveIotEndpoint(client);
 
+            log.info(
+                    "Provisioned AWS IoT Core device thingName={} policyName={} iotEndpoint={}",
+                    thingName,
+                    policyName,
+                    iotEndpoint);
+
             return ProvisionedIotDevice.builder()
                     .awsThingName(thingName)
                     .awsCertificateId(certificateId)
                     .awsCertificateArn(certificateArn)
                     .awsIotPolicyName(policyName)
-                    .deviceCertificatePem(certPem)
-                    .privateKeyPem(privKey)
+                    .deviceCertificatePem(validatedCredentials.getDeviceCertificatePem())
+                    .privateKeyPem(validatedCredentials.getPrivateKeyPem())
                     .iotEndpoint(iotEndpoint)
                     .build();
         } catch (Exception ex) {
-            log.error("AWS IoT Core provisioning failed for thing {}", thingName);
+            log.error(
+                    "AWS IoT Core provisioning failed for thing={} policy={} reason={}",
+                    thingName,
+                    policyName,
+                    describeError(ex),
+                    ex);
             cleanupPartialProvision(
                     thingName,
                     policyName,
@@ -117,7 +158,8 @@ public class AwsSdkIotControlPlaneAdapter implements AwsIotControlPlanePort {
                             .newStatus(CertificateStatus.REVOKED)
                             .build());
         } catch (Exception ex) {
-            log.error("AWS IoT Core certificate revocation failed");
+            log.error(
+                    "AWS IoT Core certificate revocation failed reason={}", describeError(ex), ex);
             throw new AwsIotOperationException(
                     "ERR_AWS_IOT_SYNC_FAILED",
                     "Gagal mencabut sertifikat perangkat di AWS IoT Core");
@@ -213,8 +255,10 @@ public class AwsSdkIotControlPlaneAdapter implements AwsIotControlPlanePort {
             }
         } catch (Exception ex) {
             log.error(
-                    "Compensating AWS IoT cleanup failed for thing {}; manual reconciliation required",
-                    thingName);
+                    "Compensating AWS IoT cleanup failed for thing={} reason={}; manual reconciliation required",
+                    thingName,
+                    describeError(ex),
+                    ex);
         }
     }
 
@@ -222,18 +266,68 @@ public class AwsSdkIotControlPlaneAdapter implements AwsIotControlPlanePort {
         try {
             action.run();
         } catch (Exception ex) {
-            log.warn("Best-effort AWS IoT cleanup step {} failed for thing {}", step, thingName);
+            log.warn(
+                    "Best-effort AWS IoT cleanup step={} failed for thing={} reason={}",
+                    step,
+                    thingName,
+                    describeError(ex));
         }
     }
 
     private String resolveIotEndpoint(IotClient client) {
-        String configured = awsIotProperties.getBrokerEndpoint();
-        if (configured != null && !configured.isBlank() && !configured.startsWith("localhost.")) {
-            return configured;
+        String normalizedConfigured = normalizeEndpointHost(awsIotProperties.getBrokerEndpoint());
+        if (isUsableConfiguredEndpoint(normalizedConfigured)) {
+            return normalizedConfigured;
         }
-        return client.describeEndpoint(
-                        DescribeEndpointRequest.builder().endpointType("iot:Data-ATS").build())
-                .endpointAddress();
+        String resolved =
+                normalizeEndpointHost(
+                        client.describeEndpoint(
+                                        DescribeEndpointRequest.builder()
+                                                .endpointType("iot:Data-ATS")
+                                                .build())
+                                .endpointAddress());
+        if (resolved.isBlank()) {
+            throw new IllegalStateException("AWS IoT Core returned an empty Data-ATS endpoint");
+        }
+        return resolved;
+    }
+
+    private static String normalizeEndpointHost(String rawEndpoint) {
+        if (rawEndpoint == null) {
+            return "";
+        }
+        String cleaned = rawEndpoint.trim();
+        int schemeIdx = cleaned.indexOf("://");
+        if (schemeIdx >= 0) {
+            cleaned = cleaned.substring(schemeIdx + 3);
+        }
+        int slashIdx = cleaned.indexOf('/');
+        if (slashIdx >= 0) {
+            cleaned = cleaned.substring(0, slashIdx);
+        }
+        int portIdx = cleaned.indexOf(':');
+        if (portIdx >= 0) {
+            cleaned = cleaned.substring(0, portIdx);
+        }
+        return cleaned.trim();
+    }
+
+    private static boolean isUsableConfiguredEndpoint(String endpointHost) {
+        return !endpointHost.isBlank()
+                && !endpointHost.equalsIgnoreCase("localhost")
+                && !endpointHost.toLowerCase().startsWith("localhost.")
+                && !endpointHost.equals("127.0.0.1");
+    }
+
+    private static String describeError(Exception ex) {
+        if (ex instanceof AwsServiceException awsEx && awsEx.awsErrorDetails() != null) {
+            return awsEx.awsErrorDetails().errorCode()
+                    + " (HTTP "
+                    + awsEx.statusCode()
+                    + "): "
+                    + awsEx.awsErrorDetails().errorMessage();
+        }
+        return ex.getClass().getSimpleName() + ": " + ex.getMessage();
     }
 
     private IotClient getOrCreateClient() {

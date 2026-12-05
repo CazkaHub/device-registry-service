@@ -1,15 +1,19 @@
 package com.cazka.deviceregistry.device.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.cazka.deviceregistry.common.exception.AwsIotOperationException;
 import com.cazka.deviceregistry.config.AwsIotProperties;
 import com.cazka.deviceregistry.config.RegistryProperties;
 import com.cazka.deviceregistry.device.domain.ProvisionedIotDevice;
+import com.cazka.deviceregistry.support.TestX509Support;
+import com.cazka.deviceregistry.support.TestX509Support.EphemeralCertBundle;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -17,12 +21,16 @@ import org.springframework.test.util.ReflectionTestUtils;
 import software.amazon.awssdk.services.iot.IotClient;
 import software.amazon.awssdk.services.iot.model.AttachPolicyRequest;
 import software.amazon.awssdk.services.iot.model.AttachThingPrincipalRequest;
+import software.amazon.awssdk.services.iot.model.CertificateStatus;
 import software.amazon.awssdk.services.iot.model.CreateKeysAndCertificateRequest;
 import software.amazon.awssdk.services.iot.model.CreateKeysAndCertificateResponse;
 import software.amazon.awssdk.services.iot.model.CreateThingRequest;
+import software.amazon.awssdk.services.iot.model.DeleteCertificateRequest;
+import software.amazon.awssdk.services.iot.model.DeleteThingRequest;
 import software.amazon.awssdk.services.iot.model.DescribeEndpointRequest;
 import software.amazon.awssdk.services.iot.model.DescribeEndpointResponse;
 import software.amazon.awssdk.services.iot.model.KeyPair;
+import software.amazon.awssdk.services.iot.model.UpdateCertificateRequest;
 
 class AwsSdkIotControlPlaneAdapterTest {
 
@@ -37,8 +45,10 @@ class AwsSdkIotControlPlaneAdapterTest {
         String expectedThingName = "cazka-esp32-" + deviceUuid;
         String certId = "cert-id-123";
         String certArn = "arn:aws:iot:ap-southeast-1:123456789012:cert/" + certId;
-        String certPem = "-----BEGIN CERTIFICATE-----\nCERT\n-----END CERTIFICATE-----";
-        String privKey = "-----BEGIN RSA PRIVATE KEY-----\nKEY\n-----END RSA PRIVATE KEY-----";
+        EphemeralCertBundle generated =
+                TestX509Support.generateSelfSignedRsa(expectedThingName, false);
+        String certPem = generated.getCertificatePem();
+        String privKey = generated.getPkcs1PrivateKeyPem();
 
         when(iotClient.createKeysAndCertificate(any(CreateKeysAndCertificateRequest.class)))
                 .thenReturn(
@@ -93,14 +103,19 @@ class AwsSdkIotControlPlaneAdapterTest {
         IotClient iotClient = mock(IotClient.class);
         AwsIotProperties awsIotProperties = new AwsIotProperties();
         RegistryProperties registryProperties = new RegistryProperties();
+        EphemeralCertBundle generated =
+                TestX509Support.generateSelfSignedRsa("cazka-esp32-endpoint", false);
 
         when(iotClient.createKeysAndCertificate(any(CreateKeysAndCertificateRequest.class)))
                 .thenReturn(
                         CreateKeysAndCertificateResponse.builder()
                                 .certificateId("cert-1")
                                 .certificateArn("arn:aws:iot:ap-southeast-1:123456789012:cert/1")
-                                .certificatePem("CERT")
-                                .keyPair(KeyPair.builder().privateKey("PRIV").build())
+                                .certificatePem(generated.getCertificatePem())
+                                .keyPair(
+                                        KeyPair.builder()
+                                                .privateKey(generated.getPkcs1PrivateKeyPem())
+                                                .build())
                                 .build());
         when(iotClient.describeEndpoint(any(DescribeEndpointRequest.class)))
                 .thenReturn(
@@ -119,6 +134,94 @@ class AwsSdkIotControlPlaneAdapterTest {
         assertThat(endpointCaptor.getValue().endpointType()).isEqualTo("iot:Data-ATS");
         assertThat(result.getIotEndpoint())
                 .isEqualTo("resolved-ats.iot.ap-southeast-1.amazonaws.com");
+    }
+
+    @Test
+    void provisionDeviceNormalizesConfiguredBrokerEndpointWithSchemeAndPort() {
+        IotClient iotClient = mock(IotClient.class);
+        AwsIotProperties awsIotProperties = new AwsIotProperties();
+        awsIotProperties.setBrokerEndpoint(
+                "mqtts://abc123-ats.iot.ap-southeast-1.amazonaws.com:8883/");
+        RegistryProperties registryProperties = new RegistryProperties();
+        EphemeralCertBundle generated =
+                TestX509Support.generateSelfSignedRsa("cazka-esp32-scheme", false);
+
+        when(iotClient.createKeysAndCertificate(any(CreateKeysAndCertificateRequest.class)))
+                .thenReturn(
+                        CreateKeysAndCertificateResponse.builder()
+                                .certificateId("cert-2")
+                                .certificateArn("arn:aws:iot:ap-southeast-1:123456789012:cert/2")
+                                .certificatePem(generated.getCertificatePem())
+                                .keyPair(
+                                        KeyPair.builder()
+                                                .privateKey(generated.getPkcs1PrivateKeyPem())
+                                                .build())
+                                .build());
+
+        AwsSdkIotControlPlaneAdapter adapter =
+                createAdapter(awsIotProperties, registryProperties, iotClient);
+
+        ProvisionedIotDevice result = adapter.provisionDevice(UUID.randomUUID());
+
+        assertThat(result.getIotEndpoint())
+                .isEqualTo("abc123-ats.iot.ap-southeast-1.amazonaws.com");
+    }
+
+    @Test
+    void provisionDeviceCleansUpWhenReturnedCredentialsFailCryptographicValidation() {
+        IotClient iotClient = mock(IotClient.class);
+        AwsIotProperties awsIotProperties = new AwsIotProperties();
+        awsIotProperties.setBrokerEndpoint("abc123-ats.iot.ap-southeast-1.amazonaws.com");
+        RegistryProperties registryProperties = new RegistryProperties();
+
+        EphemeralCertBundle certBundle =
+                TestX509Support.generateSelfSignedRsa("cazka-esp32-cert", false);
+        EphemeralCertBundle mismatchedKeyBundle =
+                TestX509Support.generateSelfSignedRsa("cazka-esp32-other", false);
+
+        UUID deviceUuid = UUID.randomUUID();
+        String expectedThingName = "cazka-esp32-" + deviceUuid;
+        String certId = "cert-bad-1";
+
+        when(iotClient.createKeysAndCertificate(any(CreateKeysAndCertificateRequest.class)))
+                .thenReturn(
+                        CreateKeysAndCertificateResponse.builder()
+                                .certificateId(certId)
+                                .certificateArn(
+                                        "arn:aws:iot:ap-southeast-1:123456789012:cert/" + certId)
+                                .certificatePem(certBundle.getCertificatePem())
+                                .keyPair(
+                                        KeyPair.builder()
+                                                .privateKey(
+                                                        mismatchedKeyBundle.getPkcs1PrivateKeyPem())
+                                                .build())
+                                .build());
+
+        AwsSdkIotControlPlaneAdapter adapter =
+                createAdapter(awsIotProperties, registryProperties, iotClient);
+
+        assertThatThrownBy(() -> adapter.provisionDevice(deviceUuid))
+                .isInstanceOf(AwsIotOperationException.class);
+
+        verify(iotClient, never()).attachPolicy(any(AttachPolicyRequest.class));
+        verify(iotClient, never()).attachThingPrincipal(any(AttachThingPrincipalRequest.class));
+
+        ArgumentCaptor<UpdateCertificateRequest> revokeCaptor =
+                ArgumentCaptor.forClass(UpdateCertificateRequest.class);
+        verify(iotClient).updateCertificate(revokeCaptor.capture());
+        assertThat(revokeCaptor.getValue().certificateId()).isEqualTo(certId);
+        assertThat(revokeCaptor.getValue().newStatus()).isEqualTo(CertificateStatus.REVOKED);
+
+        ArgumentCaptor<DeleteCertificateRequest> deleteCertCaptor =
+                ArgumentCaptor.forClass(DeleteCertificateRequest.class);
+        verify(iotClient).deleteCertificate(deleteCertCaptor.capture());
+        assertThat(deleteCertCaptor.getValue().certificateId()).isEqualTo(certId);
+        assertThat(deleteCertCaptor.getValue().forceDelete()).isTrue();
+
+        ArgumentCaptor<DeleteThingRequest> deleteThingCaptor =
+                ArgumentCaptor.forClass(DeleteThingRequest.class);
+        verify(iotClient).deleteThing(deleteThingCaptor.capture());
+        assertThat(deleteThingCaptor.getValue().thingName()).isEqualTo(expectedThingName);
     }
 
     private AwsSdkIotControlPlaneAdapter createAdapter(

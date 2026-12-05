@@ -34,10 +34,7 @@ aws:
     broker-endpoint: test-ats.iot.ap-southeast-1.amazonaws.com
     mqtt-port: 8883
     default-policy-name: ChargeLocker-Device-Policy
-    root-ca-pem: |
-      -----BEGIN CERTIFICATE-----
-      TEST_AMAZON_ROOT_CA_1
-      -----END CERTIFICATE-----
+    root-ca-path: classpath:certs/AmazonRootCA1.pem
 
 management:
   endpoints:

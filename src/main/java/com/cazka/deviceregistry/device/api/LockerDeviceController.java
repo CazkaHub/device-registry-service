@@ -2,6 +2,7 @@ package com.cazka.deviceregistry.device.api;
 
 import com.cazka.deviceregistry.common.response.ApiResponse;
 import com.cazka.deviceregistry.config.AwsIotProperties;
+import com.cazka.deviceregistry.config.AwsIotRootCaProvider;
 import com.cazka.deviceregistry.config.JwtPrincipal;
 import com.cazka.deviceregistry.device.api.dto.ActiveDeviceSummaryResponse;
 import com.cazka.deviceregistry.device.api.dto.LockerListItemResponse;
@@ -42,6 +43,7 @@ public class LockerDeviceController {
 
     @Autowired private LockerAndDeviceService lockerAndDeviceService;
     @Autowired private AwsIotProperties awsIotProperties;
+    @Autowired private AwsIotRootCaProvider awsIotRootCaProvider;
     @Autowired private Clock clock;
 
     @GetMapping("/stations/{stationId}/lockers")
@@ -167,7 +169,7 @@ public class LockerDeviceController {
                 provisioned.getAwsThingName(),
                 iotEndpoint,
                 awsIotProperties.getMqttPort(),
-                awsIotProperties.getRootCaPem(),
+                awsIotRootCaProvider.getRootCaPem(),
                 provisioned.getDeviceCertificatePem(),
                 provisioned.getPrivateKeyPem());
     }
